@@ -28,7 +28,27 @@ npx expo start        # scan the QR code with Expo Go on your phone
 npx expo start --web  # quick look in a browser (demo data only; real servers block browser CORS)
 ```
 
-For a standalone install build with EAS: `npx eas build -p ios` or `-p android`.
+## Shipping to your iPhone (TestFlight via GitHub Actions)
+
+`.github/workflows/ios.yml` works like the ADHD routine planner's: every PR and push to `main` builds an unsigned simulator app to prove it compiles, and pushing a `v*` tag archives, signs and uploads to TestFlight. The native `ios/` project is generated on the runner by `expo prebuild` and never committed.
+
+You can **reuse** these secrets from the routine planner, because they belong to your Apple account and not to one app: `APPLE_TEAM_ID`, `DIST_CERT_P12_BASE64`, `DIST_CERT_P12_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8_BASE64`. Copy them into this repo under Settings → Secrets and variables → Actions.
+
+New for OverviewArr:
+
+1. **App ID**: developer.apple.com → Identifiers → **+** → App IDs → App → explicit Bundle ID `com.lucas.overviewarr`. No extra capabilities are needed.
+2. **Provisioning profile**: Profiles → **+** → **App Store Connect** → that App ID → your existing distribution certificate → name it e.g. `OverviewArr AppStore` → download, then `base64 -w0 OverviewArr_AppStore.mobileprovision` → secret **`PROFILE_APP_BASE64`**.
+3. **App Store Connect app record**: Apps → **+** → New App → iOS, name "OverviewArr", Bundle ID `com.lucas.overviewarr`, any SKU.
+4. **Variables** tab: `BUNDLE_ID_BASE` = `com.lucas.overviewarr` (and optionally `BUILD_NUMBER_OFFSET`).
+
+Then ship:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The release job names any missing secret before doing anything. The version comes from the tag and the build number from the run number. The build shows up in TestFlight after processing (5–30 min). The app declares `ITSAppUsesNonExemptEncryption = NO`, so there's no export-compliance question. For another build of the same version, tag `v1.0.0-2`.
 
 Plain `http://` addresses on your LAN are allowed (`NSAllowsLocalNetworking` on iOS, cleartext traffic on Android).
 

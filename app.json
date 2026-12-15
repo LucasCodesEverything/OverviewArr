@@ -9,18 +9,21 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#090A10",
     "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.lucascodeseverything.overviewarr",
+      "supportsTablet": false,
+      "bundleIdentifier": "com.lucas.overviewarr",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
         },
         "NSLocalNetworkUsageDescription": "OverviewArr talks to the media servers on your home network."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.lucascodeseverything.overviewarr",
+      "package": "com.lucas.overviewarr",
       "adaptiveIcon": {
         "backgroundColor": "#090A10",
         "foregroundImage": "./assets/android-icon-foreground.png",
