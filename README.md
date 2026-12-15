@@ -48,6 +48,8 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
+No tag access? Put `[release]` in a commit (or squash-merge PR title) that lands on `main`, or run the workflow manually on `main`: it ships the version in `app.json` and then creates the `v<version>` tag and GitHub release itself. Bump `version` in `app.json` for the next one.
+
 The release job names any missing secret before doing anything. The version comes from the tag and the build number from the run number. The build shows up in TestFlight after processing (5–30 min). The app declares `ITSAppUsesNonExemptEncryption = NO`, so there's no export-compliance question. For another build of the same version, tag `v1.0.0-2`.
 
 Plain `http://` addresses on your LAN are allowed (`NSAllowsLocalNetworking` on iOS, cleartext traffic on Android).
