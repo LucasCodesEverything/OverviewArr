@@ -17,7 +17,7 @@ export default function FlowScreen() {
   const sig = services.map((s) => s.id + s.url).join('|');
   const q = useQuery(
     `flow:${sig}`,
-    () => loadStack(services, ['seerrRequests', 'arrQueue', 'nzbQueue', 'nzbStatus', 'latest']),
+    () => loadStack(services, ['seerrRequests', 'arrQueue', 'arrLibrary', 'nzbQueue', 'nzbStatus', 'latest']),
     3000,
   );
   const stages = useMemo(() => (q.data ? buildStages(q.data) : []), [q.data]);

@@ -60,9 +60,22 @@ function friendly(q?: ArrQueueItem) {
 export function buildStages(snap: StackSnapshot): Stage[] {
   const by: Record<StageKey, FlowItem[]> = { requested: [], queued: [], downloading: [], processing: [], importing: [], library: [] };
 
-  // Requests not yet available.
+  // Jellyseerr's own "available" flag can lag behind, so also drop requests that
+  // Sonarr/Radarr already have on disk and aren't still downloading.
+  const queuedTitles = new Set(snap.arrQueue.map((q) => (q.item.series?.title ?? q.item.movie?.title ?? '').toLowerCase()));
+  const doneMovies = new Set<number>();
+  const doneSeries = new Set<number>();
+  for (const { item: m } of snap.arrLibrary) {
+    const busy = queuedTitles.has(m.title.toLowerCase());
+    if (m.tmdbId && m.hasFile && !busy) doneMovies.add(m.tmdbId);
+    if (m.tvdbId && m.statistics && m.statistics.episodeFileCount > 0 && !busy) doneSeries.add(m.tvdbId);
+  }
+
+  // Requests still on their way.
   for (const { item: r, service } of snap.seerrRequests) {
-    if (r.status === 3 || r.media.status === 5) continue;
+    if (r.status === 3 || r.media.status === 4 || r.media.status === 5) continue;
+    if (r.media.mediaType === 'movie' && doneMovies.has(r.media.tmdbId)) continue;
+    if (r.media.mediaType === 'tv' && r.media.tvdbId && doneSeries.has(r.media.tvdbId)) continue;
     by.requested.push({
       id: `${service.id}:${r.id}`,
       title: r.title ?? `${r.type === 'tv' ? 'Series' : 'Movie'} #${r.media.tmdbId}`,
