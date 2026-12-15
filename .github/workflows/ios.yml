@@ -1,0 +1,278 @@
+name: iOS
+
+# Same shape as ADHD-routine-planner: PRs and main build an unsigned simulator app to
+# prove it compiles; a v* tag archives, signs and uploads to TestFlight.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Every push / PR: type-check, generate the native project, build for the
+  # simulator. No signing, no secrets needed.
+  # ---------------------------------------------------------------------------
+  build:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          echo "Using $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Generate iOS project (expo prebuild + pod install)
+        run: npx expo prebuild --platform ios --clean --no-install && (cd ios && pod install)
+
+      - name: Build for iOS Simulator
+        run: |
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild build \
+            -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: build-logs
+          path: "*.log"
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Tags like v1.0.0: archive, sign, export and upload to TestFlight.
+  # See README → "Shipping to your iPhone" for every secret.
+  # ---------------------------------------------------------------------------
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ vars.BUNDLE_ID_BASE }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check required secrets
+        env:
+          P12: ${{ secrets.DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DIST_CERT_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.PROFILE_APP_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          missing=0
+          for name in TEAM_ID BUNDLE_ID P12 P12_PASSWORD APP_PROFILE ASC_KEY_ID ASC_ISSUER_ID ASC_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::Missing secret/variable for $name (see README → Shipping to your iPhone)"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          echo "Using $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          MAJOR=$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)
+          if [ "${MAJOR:-0}" -lt 26 ]; then echo "::error::Xcode 26+ required, got $MAJOR"; exit 1; fi
+
+      - name: Compute version and build number
+        env:
+          OFFSET: ${{ vars.BUILD_NUMBER_OFFSET }}
+        run: |
+          # v1.2.0 → 1.2.0; v1.2.0-3 → 1.2.0 (suffix lets you re-upload the same version).
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION%%-*}"
+          BUILD=$(( GITHUB_RUN_NUMBER + ${OFFSET:-0} ))
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
+          echo "Version $VERSION ($BUILD)"
+
+      - name: Import distribution certificate
+        env:
+          P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DIST_CERT_P12_PASSWORD }}
+        run: |
+          WORK="${RUNNER_TEMP:?}"
+          KEYCHAIN="$WORK/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 24)
+          P12="$WORK/dist.p12"
+          PEM="$WORK/dist-unencrypted.pem"
+          trap 'rm -f "$PEM" "$WORK/dist-legacy.p12"' EXIT
+
+          printf '%s' "$P12_BASE64" | base64 --decode > "$P12" || true
+          if [ ! -s "$P12" ]; then
+            echo "::error::DIST_CERT_P12_BASE64 did not decode to a file. Re-copy the base64 of dist.p12 into the secret."
+            exit 1
+          fi
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+          import_p12 () { security import "$1" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"; }
+
+          if ! import_p12 "$P12"; then
+            OPENSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
+            if [ ! -x "$OPENSSL" ]; then brew install openssl@3 >/dev/null; OPENSSL="$(brew --prefix openssl@3)/bin/openssl"; fi
+            if ! ERR=$("$OPENSSL" pkcs12 -in "$P12" -passin env:P12_PASSWORD -noout 2>&1); then
+              if echo "$ERR" | grep -qiE "mac verify|invalid password|bad decrypt"; then
+                echo "::error::DIST_CERT_P12_PASSWORD does not match the .p12 in DIST_CERT_P12_BASE64."
+              else
+                echo "::error::DIST_CERT_P12_BASE64 is not a readable .p12 file."
+                echo "$ERR" | head -n 5
+              fi
+              exit 1
+            fi
+            echo "::notice::Converting an OpenSSL 3 .p12 to the legacy format macOS can import."
+            "$OPENSSL" pkcs12 -in "$P12" -passin env:P12_PASSWORD -nodes -out "$PEM"
+            "$OPENSSL" pkcs12 -export -legacy -in "$PEM" -out "$WORK/dist-legacy.p12" -passout env:P12_PASSWORD
+            rm -f "$PEM"
+            import_p12 "$WORK/dist-legacy.p12" || { echo "::error::The converted certificate could not be imported."; exit 1; }
+          fi
+
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITIES=$(security find-identity -v -p codesigning "$KEYCHAIN")
+          echo "$IDENTITIES"
+          if ! echo "$IDENTITIES" | grep -q "Apple Distribution"; then
+            echo "::error::The .p12 has no valid 'Apple Distribution' identity (needs the private key AND the distribution certificate)."
+            exit 1
+          fi
+          rm -f "$P12"
+
+      - name: Install provisioning profile
+        env:
+          APP_PROFILE: ${{ secrets.PROFILE_APP_BASE64 }}
+        run: |
+          WORK="${RUNNER_TEMP:?}"
+          FILE="$WORK/app.mobileprovision"
+          echo "$APP_PROFILE" | base64 --decode > "$FILE"
+          security cms -D -i "$FILE" > "$WORK/app.plist"
+          UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$WORK/app.plist")
+          NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$WORK/app.plist")
+          APPID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$WORK/app.plist")
+          if [ "${APPID#*.}" != "$BUNDLE_ID" ]; then
+            echo "::error::PROFILE_APP_BASE64 is for '${APPID#*.}', but BUNDLE_ID_BASE is '$BUNDLE_ID'. Make an App Store profile for $BUNDLE_ID."
+            exit 1
+          fi
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"; cp "$FILE" "$dir/$UUID.mobileprovision"
+          done
+          echo "Installed '$NAME' ($UUID)"
+          echo "APP_PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Generate iOS project and set signing
+        run: |
+          # app.config.js reads BUNDLE_ID, APP_VERSION and BUILD_NUMBER from the env.
+          npx expo prebuild --platform ios --clean --no-install
+          (cd ios && pod install)
+          gem list -i xcodeproj > /dev/null || gem install xcodeproj --no-document
+          ruby scripts/ios-signing.rb
+
+      - name: Archive
+        run: |
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          xcodebuild archive \
+            -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/OverviewArr.xcarchive" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN" > archive.log 2>&1 || true
+          grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" archive.log || true
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+
+      - name: Export and upload to App Store Connect (TestFlight)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          WORK="${RUNNER_TEMP:?}"
+          KEY_PATH="$WORK/AuthKey_$ASC_KEY_ID.p8"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          cat > "$WORK/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_ID</key><string>$APP_PROFILE_NAME</string>
+            </dict>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          status=0
+          xcodebuild -exportArchive \
+            -archivePath "$WORK/OverviewArr.xcarchive" \
+            -exportOptionsPlist "$WORK/ExportOptions.plist" \
+            -exportPath "$WORK/export" \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" > export.log 2>&1 || status=$?
+          rm -f "$KEY_PATH"
+          grep -vi "password" export.log | tail -n 40
+          [ $status -eq 0 ] || exit $status
+          echo "Uploaded $APP_VERSION ($BUILD_NUMBER). It appears in App Store Connect → TestFlight after processing (usually 5–30 min)."
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-logs
+          path: "*.log"
+          if-no-files-found: ignore
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          WORK="${RUNNER_TEMP:?}"
+          if [ -n "${KEYCHAIN:-}" ]; then security delete-keychain "$KEYCHAIN" || true; fi
+          rm -f "$WORK/app.mobileprovision" "$WORK/dist.p12" || true
