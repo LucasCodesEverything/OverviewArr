@@ -17,7 +17,7 @@ export interface SeerrRequest {
   type: 'movie' | 'tv';
   createdAt: string;
   requestedBy?: { displayName?: string };
-  media: { tmdbId: number; mediaType: 'movie' | 'tv'; status: number }; // media.status 5 = available
+  media: { tmdbId: number; tvdbId?: number; mediaType: 'movie' | 'tv'; status: number }; // media.status 4 partly, 5 fully available
   title?: string;
   posterPath?: string;
 }
@@ -31,11 +31,38 @@ export const SEERR_MEDIA_STATUS: Record<number, string> = {
   5: 'Available',
 };
 
+/** A request still on its way: not declined and its media not (partly) available yet. */
+export const isOpenRequest = (r: SeerrRequest) => r.status !== 3 && r.media.status !== 4 && r.media.status !== 5;
+
+// Titles never change, so look each one up once per app session.
+const titleCache = new Map<string, { title?: string; posterPath?: string }>();
+
 export function seerr(s: Service) {
   const headers = { 'X-Api-Key': s.apiKey ?? '', Accept: 'application/json' };
   const get = <T,>(path: string) => request<T>(joinUrl(s.url, `api/v1/${path}`), { headers });
   const post = <T,>(path: string) =>
     request<T>(joinUrl(s.url, `api/v1/${path}`), { method: 'POST', headers });
+
+  // Requests don't carry titles; look them up once per tmdb id.
+  const withTitles = (list: SeerrRequest[]) =>
+    Promise.all(
+      list.map(async (r) => {
+        const key = `${s.url}|${r.media.mediaType}/${r.media.tmdbId}`;
+        let m = titleCache.get(key);
+        if (!m) {
+          try {
+            const res = await get<{ title?: string; name?: string; posterPath?: string }>(
+              `${r.media.mediaType}/${r.media.tmdbId}`,
+            );
+            m = { title: res.title ?? res.name, posterPath: res.posterPath };
+            titleCache.set(key, m);
+          } catch {
+            return r;
+          }
+        }
+        return { ...r, ...m };
+      }),
+    );
 
   const api = {
     async count(): Promise<SeerrCount> {
@@ -45,19 +72,18 @@ export function seerr(s: Service) {
     async requests(filter: 'all' | 'pending' | 'processing' | 'available' = 'all'): Promise<SeerrRequest[]> {
       if (isDemo(s)) return demo.seerr.requests.filter((r) => filter === 'all' || (filter === 'pending' && r.status === 1));
       const res = await get<{ results: SeerrRequest[] }>(`request?take=30&skip=0&sort=added&filter=${filter}`);
-      // Requests don't carry titles; look them up (cached per tmdb id).
-      return Promise.all(
-        res.results.map(async (r) => {
-          try {
-            const m = await get<{ title?: string; name?: string; posterPath?: string }>(
-              `${r.media.mediaType}/${r.media.tmdbId}`,
-            );
-            return { ...r, title: m.title ?? m.name, posterPath: m.posterPath };
-          } catch {
-            return r;
-          }
-        }),
+      return withTitles(res.results);
+    },
+    /** Requests still waiting: pending approval, or approved and not yet available. */
+    async open(): Promise<SeerrRequest[]> {
+      if (isDemo(s)) return demo.seerr.requests.filter(isOpenRequest);
+      const [pending, processing] = await Promise.all(
+        (['pending', 'processing'] as const).map((f) =>
+          get<{ results: SeerrRequest[] }>(`request?take=50&skip=0&sort=added&filter=${f}`).then((r) => r.results),
+        ),
       );
+      const byId = new Map([...pending, ...processing].map((r) => [r.id, r]));
+      return withTitles([...byId.values()].filter(isOpenRequest));
     },
     poster(path?: string) {
       return path ? `https://image.tmdb.org/t/p/w342${path}` : undefined;

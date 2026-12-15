@@ -154,11 +154,11 @@ const sonarrLib: ArrMedia[] = [
   { id: 1, title: 'Harbour Lights', year: 2026, monitored: true, status: 'continuing', statistics: { episodeFileCount: 3, episodeCount: 8, sizeOnDisk: 7.2e9, percentOfEpisodes: 37.5 } },
   { id: 2, title: 'Copper Valley', year: 2024, monitored: true, status: 'continuing', statistics: { episodeFileCount: 15, episodeCount: 18, sizeOnDisk: 13e9, percentOfEpisodes: 83 } },
   { id: 3, title: 'Saltwater Kings', year: 2022, monitored: true, status: 'continuing', statistics: { episodeFileCount: 21, episodeCount: 22, sizeOnDisk: 44e9, percentOfEpisodes: 95 } },
-  { id: 4, title: 'Fable Street', year: 2019, monitored: false, status: 'ended', statistics: { episodeFileCount: 30, episodeCount: 30, sizeOnDisk: 61e9, percentOfEpisodes: 100 } },
+  { id: 4, title: 'Fable Street', year: 2019, monitored: false, status: 'ended', tvdbId: 55, statistics: { episodeFileCount: 30, episodeCount: 30, sizeOnDisk: 61e9, percentOfEpisodes: 100 } },
 ];
 const radarrLib: ArrMedia[] = [
-  { id: 1, title: 'The Quiet Tide', year: 2026, monitored: true, hasFile: false },
-  { id: 2, title: 'Paper Planets', year: 2025, monitored: true, hasFile: true, sizeOnDisk: 9.8e9 },
+  { id: 1, title: 'The Quiet Tide', year: 2026, monitored: true, hasFile: false, tmdbId: 3 },
+  { id: 2, title: 'Paper Planets', year: 2025, monitored: true, hasFile: true, sizeOnDisk: 9.8e9, tmdbId: 4 },
   { id: 3, title: 'Glass Orbit', year: 2025, monitored: true, hasFile: true, sizeOnDisk: 12e9 },
   { id: 4, title: 'Ember Season', year: 2026, monitored: true, hasFile: false },
 ];
@@ -179,7 +179,8 @@ const seerrRequests: SeerrRequest[] = [
   { id: 1, status: 1, type: 'movie', createdAt: iso(-2), requestedBy: { displayName: 'guest' }, media: { tmdbId: 1, mediaType: 'movie', status: 2 }, title: 'Ember Season' },
   { id: 2, status: 2, type: 'tv', createdAt: iso(-5), requestedBy: { displayName: 'lucas' }, media: { tmdbId: 2, mediaType: 'tv', status: 3 }, title: 'Harbour Lights' },
   { id: 3, status: 2, type: 'movie', createdAt: iso(-26), requestedBy: { displayName: 'kids' }, media: { tmdbId: 3, mediaType: 'movie', status: 3 }, title: 'The Quiet Tide' },
-  { id: 4, status: 2, type: 'movie', createdAt: iso(-80), requestedBy: { displayName: 'lucas' }, media: { tmdbId: 4, mediaType: 'movie', status: 5 }, title: 'Paper Planets' },
+  { id: 4, status: 2, type: 'movie', createdAt: iso(-80), requestedBy: { displayName: 'lucas' }, media: { tmdbId: 4, mediaType: 'movie', status: 3 }, title: 'Paper Planets' },
+  { id: 5, status: 2, type: 'tv', createdAt: iso(-200), requestedBy: { displayName: 'guest' }, media: { tmdbId: 5, tvdbId: 55, mediaType: 'tv', status: 4 }, title: 'Fable Street' },
 ];
 
 export const demo = {

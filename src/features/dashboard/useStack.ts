@@ -1,5 +1,5 @@
 import { arr, jellyfin, nzbget, seerr } from '../../lib/api';
-import type { ArrQueueItem, ArrCalendarItem, ArrHistoryItem } from '../../lib/api/arr';
+import type { ArrQueueItem, ArrCalendarItem, ArrHistoryItem, ArrMedia } from '../../lib/api/arr';
 import type { JfItem, JfSession } from '../../lib/api/jellyfin';
 import type { NzbGroup, NzbHistory, NzbStatus } from '../../lib/api/nzbget';
 import type { SeerrCount, SeerrRequest } from '../../lib/api/seerr';
@@ -19,12 +19,27 @@ export interface StackSnapshot {
   nzbHistory: Tagged<NzbHistory>[];
   arrQueue: Tagged<ArrQueueItem>[];
   arrHistory: Tagged<ArrHistoryItem>[];
+  arrLibrary: Tagged<ArrMedia>[];
   seerrCount: Tagged<SeerrCount>[];
   seerrRequests: Tagged<SeerrRequest>[];
   errors: { service: Service; message: string }[];
 }
 
 type Part = keyof Omit<StackSnapshot, 'errors'>;
+
+// Whole Sonarr/Radarr libraries are big; the flow chart polls every few seconds, so
+// refresh them at most once a minute.
+const LIBRARY_TTL = 60_000;
+const libraryCache = new Map<string, { at: number; data: Promise<ArrMedia[]> }>();
+function cachedLibrary(s: Service) {
+  const key = s.id + s.url;
+  const hit = libraryCache.get(key);
+  if (hit && Date.now() - hit.at < LIBRARY_TTL) return hit.data;
+  const data = arr(s).library();
+  libraryCache.set(key, { at: Date.now(), data });
+  data.catch(() => libraryCache.delete(key));
+  return data;
+}
 
 /**
  * Pulls everything the dashboard and flow chart need from every connected service at once.
@@ -40,6 +55,7 @@ export async function loadStack(services: Service[], parts: Part[]): Promise<Sta
     nzbHistory: [],
     arrQueue: [],
     arrHistory: [],
+    arrLibrary: [],
     seerrCount: [],
     seerrRequests: [],
     errors: [],
@@ -74,10 +90,11 @@ export async function loadStack(services: Service[], parts: Part[]): Promise<Sta
       const api = arr(s);
       if (want.has('arrQueue')) add(s, 'arrQueue', api.queue());
       if (want.has('arrHistory')) add(s, 'arrHistory', api.history());
+      if (want.has('arrLibrary')) add(s, 'arrLibrary', cachedLibrary(s));
     } else if (s.type === 'seerr') {
       const api = seerr(s);
       if (want.has('seerrCount')) add(s, 'seerrCount', api.count());
-      if (want.has('seerrRequests')) add(s, 'seerrRequests', api.requests());
+      if (want.has('seerrRequests')) add(s, 'seerrRequests', api.open());
     }
   }
   await Promise.all(jobs);
