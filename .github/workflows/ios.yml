@@ -77,7 +77,8 @@ jobs:
     timeout-minutes: 75
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      BUNDLE_ID: ${{ vars.BUNDLE_ID_BASE }}
+      # Accept BUNDLE_ID_BASE as a repo variable or a secret; fall back to app.json's id.
+      BUNDLE_ID: ${{ vars.BUNDLE_ID_BASE || secrets.BUNDLE_ID_BASE || 'com.lucas.overviewarr' }}
     steps:
       - uses: actions/checkout@v5
 
