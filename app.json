@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "OverviewArr",
+    "slug": "overviewarr",
+    "scheme": "overviewarr",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#090A10",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lucascodeseverything.overviewarr",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        },
+        "NSLocalNetworkUsageDescription": "OverviewArr talks to the media servers on your home network."
+      }
+    },
+    "android": {
+      "package": "com.lucascodeseverything.overviewarr",
+      "adaptiveIcon": {
+        "backgroundColor": "#090A10",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-image",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
