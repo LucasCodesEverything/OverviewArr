@@ -14,6 +14,8 @@ export default function RootLayout() {
             <StatusBar style="light" />
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: base.bg }, animation: 'fade' }}>
               <Stack.Screen name="service-form" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+              {/* One screen per service, so switching services starts on that service's first tab. */}
+              <Stack.Screen name="service/[id]" getId={({ params }) => (params as { id?: string } | undefined)?.id} />
             </Stack>
           </DrawerProvider>
         </ServicesProvider>

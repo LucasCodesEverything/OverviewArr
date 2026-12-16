@@ -436,7 +436,7 @@ export function Scroll({
   return (
     <ScrollView
       {...rest}
-      contentContainerStyle={[{ paddingHorizontal: 18, paddingBottom: insets.bottom + 110, gap: 14 }, rest.contentContainerStyle]}
+      contentContainerStyle={[{ paddingHorizontal: 18, paddingBottom: insets.bottom + 32, gap: 14 }, rest.contentContainerStyle]}
       refreshControl={
         onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.accent} /> : undefined
       }

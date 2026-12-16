@@ -9,7 +9,7 @@ import { orderedTabs } from './tabs';
 export function ArrangeTabs({ service }: { service: Service }) {
   const { c } = useTheme();
   const { upsert } = useServices();
-  const tabs = orderedTabs(service).filter((t) => t.key !== 'more');
+  const tabs = orderedTabs(service);
   const move = (i: number, d: -1 | 1) => {
     const keys = tabs.map((t) => t.key);
     [keys[i], keys[i + d]] = [keys[i + d], keys[i]];

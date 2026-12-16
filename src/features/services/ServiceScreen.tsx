@@ -1,8 +1,7 @@
-import { router } from 'expo-router';
+import { router, useGlobalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
 import { Header } from '../../components/Header';
-import { TabBar } from '../../components/TabBar';
 import { Background, Button, Card, IconButton, ListRow, Scroll, ServiceBadge, T } from '../../components/ui';
 import { useServices } from '../../lib/services';
 import { useTheme } from '../../lib/theme';
@@ -15,10 +14,15 @@ import { MORE_PAGES } from './pages';
 import { SeerrRequests } from './Seerr';
 import { orderedTabs } from './tabs';
 
-export function ServiceScreen({ service }: { service: Service }) {
-  const tabs = orderedTabs(service);
-  const [tab, setTab] = useState(tabs[0].key);
+/** One tab of a service: slot 0-2 is the service's own tab in the user's order, or "more". */
+export function ServiceTab({ slot }: { slot: number | 'more' }) {
+  const { id } = useGlobalSearchParams<{ id: string }>();
+  const { services } = useServices();
   const [adding, setAdding] = useState(false);
+  const service = services.find((s) => s.id === id);
+  if (!service) return <Background>{null}</Background>;
+  const tab = slot === 'more' ? 'more' : orderedTabs(service)[slot]?.key;
+  if (!tab) return <Background>{null}</Background>;
 
   const right =
     service.type === 'nzbget' && tab === 'queue' ? (
@@ -30,10 +34,9 @@ export function ServiceScreen({ service }: { service: Service }) {
   return (
     <Background>
       <Header title={service.name} subtitle={isDemo(service) ? 'Demo data' : undefined} badge={<ServiceBadge type={service.type} size={34} />} right={right} />
-      <Scroll key={tab} keyboardShouldPersistTaps="handled">
+      <Scroll keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic">
         <TabContent service={service} tab={tab} adding={adding} onAdded={() => setAdding(false)} />
       </Scroll>
-      <TabBar tabs={tabs} active={tab} onChange={setTab} />
     </Background>
   );
 }
